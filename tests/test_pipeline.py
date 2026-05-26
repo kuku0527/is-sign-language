@@ -162,6 +162,7 @@ def main():
         test_vocab_loading,
         test_augmentation,
         test_model_forward,
+        test_model_predictor,
         test_translator,
         test_dataset,
         test_landmark_extractor,

@@ -1,10 +1,12 @@
-"""Training entry point."""
+"""Training entry point with stratified split."""
 
 import sys
 from pathlib import Path
 
+import numpy as np
 import yaml
-from torch.utils.data import DataLoader, random_split
+from sklearn.model_selection import StratifiedShuffleSplit
+from torch.utils.data import DataLoader, Subset
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -35,15 +37,35 @@ def main(config_path: str = "config/config.yaml"):
 
     print(f"[INFO] Dataset: {len(dataset)} samples")
 
-    # Train/val split
-    val_size = max(1, int(len(dataset) * 0.15))
-    train_size = len(dataset) - val_size
-    train_dataset, val_dataset = random_split(dataset, [train_size, val_size])
+    # Stratified train/val split
+    labels = np.array(dataset.labels)
+    sss = StratifiedShuffleSplit(n_splits=1, test_size=0.15, random_state=42)
+    train_idx, val_idx = next(sss.split(np.zeros(len(labels)), labels))
+
+    train_dataset = Subset(dataset, train_idx)
+    val_dataset = Subset(dataset, val_idx)
+
+    # Disable augmentation for validation
+    val_dataset.dataset = ISSignDataset(
+        data_dir="data/processed",
+        vocab_path="data/vocab.json",
+        sequence_length=config["sequence"]["length"],
+        augment=False,
+    )
+    # Re-create val subset from non-augment dataset
+    val_dataset = Subset(val_dataset.dataset, val_idx)
 
     train_loader = DataLoader(train_dataset, batch_size=train_config["batch_size"],
-                              shuffle=True, num_workers=4, pin_memory=True)
+                              shuffle=True, num_workers=0, pin_memory=True)
     val_loader = DataLoader(val_dataset, batch_size=train_config["batch_size"],
-                            shuffle=False, num_workers=4, pin_memory=True)
+                            shuffle=False, num_workers=0, pin_memory=True)
+
+    print(f"[INFO] Train: {len(train_dataset)}, Val: {len(val_dataset)}")
+
+    # Count actual classes in data
+    train_labels = labels[train_idx]
+    unique_classes = len(set(train_labels))
+    print(f"[INFO] Classes in training data: {unique_classes}")
 
     # Model
     model = SignLanguageModel(
@@ -57,6 +79,9 @@ def main(config_path: str = "config/config.yaml"):
 
     total_params = sum(p.numel() for p in model.parameters())
     print(f"[INFO] Model parameters: {total_params:,}")
+
+    # Add num_classes to train config for checkpoint saving
+    train_config["num_classes"] = model_config["num_classes"]
 
     # Train
     trainer = Trainer(model, train_loader, val_loader, train_config)

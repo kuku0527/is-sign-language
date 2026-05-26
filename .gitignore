@@ -21,12 +21,16 @@ env/
 # Data (large files)
 data/raw/
 data/processed/
+data/wlasl_v0.3.json
+data/wlasl_is_mapping.json
+checkpoints/
 *.mp4
 *.avi
 *.mov
 *.pth
 *.pt
 *.onnx
+runs/
 
 # Logs
 logs/

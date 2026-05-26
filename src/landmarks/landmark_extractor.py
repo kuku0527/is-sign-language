@@ -1,5 +1,6 @@
 """MediaPipe-based hand landmark extraction."""
 
+import cv2
 import numpy as np
 import mediapipe as mp
 
@@ -95,6 +96,3 @@ class LandmarkExtractor:
     def __del__(self):
         if hasattr(self, 'hands'):
             self.hands.close()
-
-
-import cv2

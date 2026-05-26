@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IS国际手语实时翻译系统</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Microsoft YaHei', sans-serif;
+            background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
+            color: #fff;
+            min-height: 100vh;
+        }
+        .header {
+            text-align: center;
+            padding: 20px;
+            background: rgba(0,0,0,0.3);
+        }
+        .header h1 { font-size: 28px; color: #e94560; }
+        .header p { color: #aaa; margin-top: 5px; }
+        .container {
+            display: flex;
+            max-width: 1400px;
+            margin: 20px auto;
+            gap: 20px;
+            padding: 0 20px;
+        }
+        .video-panel {
+            flex: 2;
+            position: relative;
+        }
+        .video-panel video, .video-panel img {
+            width: 100%;
+            border-radius: 10px;
+            border: 2px solid #16213e;
+        }
+        #videoElement {
+            background: #1a1a2e;
+            min-height: 480px;
+        }
+        .result-panel {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        .card {
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 10px;
+            padding: 20px;
+        }
+        .card h3 {
+            color: #e94560;
+            margin-bottom: 10px;
+            font-size: 16px;
+        }
+        .result-zh {
+            font-size: 36px;
+            font-weight: bold;
+            color: #e94560;
+            text-align: center;
+            padding: 20px;
+            min-height: 80px;
+        }
+        .result-en {
+            font-size: 18px;
+            color: #aaa;
+            text-align: center;
+        }
+        .confidence-bar {
+            width: 100%;
+            height: 8px;
+            background: #333;
+            border-radius: 4px;
+            margin-top: 10px;
+            overflow: hidden;
+        }
+        .confidence-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #e94560, #0f3460);
+            transition: width 0.3s;
+            border-radius: 4px;
+        }
+        .stats {
+            display: flex;
+            justify-content: space-around;
+            text-align: center;
+        }
+        .stat-item .value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #e94560;
+        }
+        .stat-item .label {
+            font-size: 12px;
+            color: #888;
+        }
+        .history-list {
+            max-height: 300px;
+            overflow-y: auto;
+            font-size: 13px;
+        }
+        .history-item {
+            padding: 8px;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+        }
+        .history-item .time { color: #666; }
+        .history-item .zh { color: #e94560; font-weight: bold; }
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-top: 10px;
+        }
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            font-family: inherit;
+            transition: all 0.3s;
+        }
+        .btn-primary {
+            background: #0f3460;
+            color: white;
+        }
+        .btn-primary:hover { background: #16213e; }
+        .btn-danger {
+            background: #e94560;
+            color: white;
+        }
+        .btn-danger:hover { background: #c73e54; }
+        .slider-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 10px;
+        }
+        .slider-group input[type="range"] {
+            flex: 1;
+            accent-color: #e94560;
+        }
+        .status-dot {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            margin-right: 5px;
+        }
+        .status-dot.online { background: #0f0; }
+        .status-dot.offline { background: #f00; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>IS国际手语实时翻译系统</h1>
+        <p>YOLOv11 + MediaPipe + 3D-CNN + Transformer | 330类词汇</p>
+    </div>
+
+    <div class="container">
+        <div class="video-panel">
+            <video id="videoElement" autoplay playsinline></video>
+            <canvas id="canvas" style="display:none;"></canvas>
+            <div class="controls">
+                <button class="btn btn-primary" id="startBtn" onclick="toggleCamera()">开启摄像头</button>
+                <button class="btn btn-primary" id="speakBtn" onclick="speakResult()" disabled>语音播报</button>
+                <button class="btn btn-danger" onclick="clearHistory()">清空历史</button>
+            </div>
+            <div class="slider-group">
+                <span>置信度阈值:</span>
+                <input type="range" id="confSlider" min="50" max="99" value="80"
+                       oninput="document.getElementById('confValue').textContent=this.value+'%'">
+                <span id="confValue">80%</span>
+            </div>
+        </div>
+
+        <div class="result-panel">
+            <div class="card">
+                <h3>识别结果</h3>
+                <div class="result-zh" id="resultZh">等待识别...</div>
+                <div class="result-en" id="resultEn"></div>
+                <div class="confidence-bar">
+                    <div class="confidence-fill" id="confBar" style="width:0%"></div>
+                </div>
+                <div style="text-align:center; margin-top:5px;">
+                    <span id="confText">置信度: 0%</span>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="stats">
+                    <div class="stat-item">
+                        <div class="value" id="fpsValue">--</div>
+                        <div class="label">FPS</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="value" id="bufferValue">0</div>
+                        <div class="label">缓冲帧</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="value" id="historyCount">0</div>
+                        <div class="label">识别次数</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>状态: <span class="status-dot offline" id="statusDot"></span><span id="statusText">未连接</span></h3>
+            </div>
+
+            <div class="card">
+                <h3>识别历史</h3>
+                <div class="history-list" id="historyList"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        let videoStream = null;
+        let isCapturing = false;
+        let fpsCounter = 0;
+        let lastFpsTime = Date.now();
+
+        // Socket events
+        socket.on('connect', () => {
+            document.getElementById('statusDot').className = 'status-dot online';
+            document.getElementById('statusText').textContent = '已连接';
+        });
+
+        socket.on('disconnect', () => {
+            document.getElementById('statusDot').className = 'status-dot offline';
+            document.getElementById('statusText').textContent = '已断开';
+        });
+
+        socket.on('result', (data) => {
+            const pred = data.prediction;
+            if (pred && pred.zh && pred.zh !== '等待识别...') {
+                document.getElementById('resultZh').textContent = pred.zh;
+                document.getElementById('resultEn').textContent = pred.en || '';
+                const conf = Math.round((pred.confidence || 0) * 100);
+                document.getElementById('confBar').style.width = conf + '%';
+                document.getElementById('confText').textContent = '置信度: ' + conf + '%';
+                document.getElementById('speakBtn').disabled = false;
+
+                // Add to history
+                if (pred.timestamp) {
+                    const historyList = document.getElementById('historyList');
+                    const item = document.createElement('div');
+                    item.className = 'history-item';
+                    item.innerHTML = `<span class="time">${pred.timestamp}</span> <span class="zh">${pred.zh}</span> (${pred.en}) ${conf}%`;
+                    historyList.insertBefore(item, historyList.firstChild);
+
+                    const count = parseInt(document.getElementById('historyCount').textContent) + 1;
+                    document.getElementById('historyCount').textContent = count;
+                }
+            }
+            document.getElementById('bufferValue').textContent = data.buffer_size || 0;
+
+            // FPS
+            fpsCounter++;
+            const now = Date.now();
+            if (now - lastFpsTime >= 1000) {
+                document.getElementById('fpsValue').textContent = fpsCounter;
+                fpsCounter = 0;
+                lastFpsTime = now;
+            }
+        });
+
+        async function toggleCamera() {
+            const btn = document.getElementById('startBtn');
+            const video = document.getElementById('videoElement');
+
+            if (!isCapturing) {
+                try {
+                    videoStream = await navigator.mediaDevices.getUserMedia({
+                        video: { width: 1280, height: 720 }
+                    });
+                    video.srcObject = videoStream;
+                    isCapturing = true;
+                    btn.textContent = '停止识别';
+                    captureLoop();
+                } catch (e) {
+                    alert('无法访问摄像头: ' + e.message);
+                }
+            } else {
+                if (videoStream) {
+                    videoStream.getTracks().forEach(t => t.stop());
+                }
+                video.srcObject = null;
+                isCapturing = false;
+                btn.textContent = '开启摄像头';
+            }
+        }
+
+        function captureLoop() {
+            if (!isCapturing) return;
+
+            const video = document.getElementById('videoElement');
+            const canvas = document.getElementById('canvas');
+
+            if (video.readyState >= 2) {
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(video, 0, 0);
+
+                const imageData = canvas.toDataURL('image/jpeg', 0.7);
+                socket.emit('frame', { image: imageData });
+            }
+
+            setTimeout(captureLoop, 100); // ~10 FPS to server
+        }
+
+        function speakResult() {
+            const zh = document.getElementById('resultZh').textContent;
+            if (zh && zh !== '等待识别...') {
+                const utterance = new SpeechSynthesisUtterance(zh);
+                utterance.lang = 'zh-CN';
+                speechSynthesis.speak(utterance);
+            }
+        }
+
+        function clearHistory() {
+            fetch('/api/clear_history', { method: 'POST' });
+            document.getElementById('historyList').innerHTML = '';
+            document.getElementById('historyCount').textContent = '0';
+        }
+    </script>
+</body>
+</html>
