@@ -1,0 +1,59 @@
+# IS Sign Language Recognition Configuration
+
+# Camera settings
+camera:
+  device_id: 0
+  width: 1280
+  height: 720
+  fps: 30
+
+# Hand detection (YOLOv11)
+detection:
+  model: "yolo11n.pt"
+  confidence_threshold: 0.7
+  iou_threshold: 0.45
+
+# Landmark extraction (MediaPipe)
+landmarks:
+  max_hands: 2
+  min_detection_confidence: 0.7
+  min_tracking_confidence: 0.5
+
+# Sequence settings
+sequence:
+  length: 15
+  stride: 5
+
+# Model
+model:
+  num_classes: 330
+  d_model: 256
+  nhead: 8
+  num_encoder_layers: 4
+  dim_feedforward: 512
+  dropout: 0.1
+
+# Training
+training:
+  batch_size: 32
+  learning_rate: 0.001
+  epochs: 100
+  weight_decay: 0.0001
+  scheduler: "cosine"
+  save_dir: "checkpoints"
+
+# Prediction
+prediction:
+  confidence_threshold: 0.8
+  top_k: 3
+
+# TTS
+tts:
+  voice: "zh-CN-XiaoxiaoNeural"
+  rate: "+0%"
+  volume: "+0%"
+
+# Logging
+logging:
+  level: "INFO"
+  file: "logs/is_recognition.log"
